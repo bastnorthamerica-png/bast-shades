@@ -11,7 +11,9 @@ A BAST-branded control screen for **every shade and blind in the home**: BAST Zi
 - One-tap scenes for the selected room: **Open all**, **50%**, **Stop**, **Close all**.
 - BAST black and orange design for phones, tablets and wall panels.
 - BAST motors are marked with a **BAST** badge.
-- A **+** button (admins) to add blinds: BAST Zigbee and Matter motors, Bond, Somfy, Hunter Douglas, Lutron, Motionblinds, Acmeda, Tuya, SwitchBot, Shelly, Velux, Soma and HomeKit shades.
+- **Pair a blind motor** for every user: opens the Zigbee network for 2 minutes with a live countdown; new shades appear automatically.
+- **Blinds only** (on by default): any Zigbee device that is not a blind or shade motor is removed automatically and the admin is notified.
+- For admins, the **+** menu also connects other blind brands: BAST Zigbee and Matter motors, Bond, Somfy, Hunter Douglas, Lutron, Motionblinds, Acmeda, Tuya, SwitchBot, Shelly, Velux, Soma and HomeKit shades.
 - Works fully on the local network, no cloud needed.
 
 ## Install
@@ -28,6 +30,11 @@ A BAST-branded control screen for **every shade and blind in the home**: BAST Zi
 - **Sidebar name**: rename the screen (for example, your company name for a dealer install).
 - **Show only BAST motors**: hide shades from other brands.
 - **Shades to leave out**: hide specific shades.
+- **Blinds only**: turn automatic removal of non-blind Zigbee devices on or off.
+
+## Recommended setup for customers
+
+Give customers a **non-admin** Home Assistant user. They only see BAST Shades in the BAST app, can pair blind motors, and cannot add other devices or change settings. Keep the admin account for BAST / the installer.
 
 Shades that are hidden in Home Assistant are also left out automatically.
 

@@ -10,7 +10,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResu
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .const import CONF_EXCLUDE, CONF_ONLY_BAST, CONF_TITLE, DEFAULT_TITLE, DOMAIN
+from .const import CONF_BLINDS_ONLY, CONF_EXCLUDE, CONF_ONLY_BAST, CONF_TITLE, DEFAULT_TITLE, DOMAIN
 
 
 class BastConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -29,6 +29,7 @@ class BastConfigFlow(ConfigFlow, domain=DOMAIN):
                 {
                     vol.Required(CONF_TITLE, default=DEFAULT_TITLE): str,
                     vol.Optional(CONF_ONLY_BAST, default=False): bool,
+                    vol.Optional(CONF_BLINDS_ONLY, default=True): bool,
                 }
             ),
         )
@@ -52,6 +53,7 @@ class BastOptionsFlow(OptionsFlow):
                 {
                     vol.Required(CONF_TITLE, default=current.get(CONF_TITLE, DEFAULT_TITLE)): str,
                     vol.Optional(CONF_ONLY_BAST, default=current.get(CONF_ONLY_BAST, False)): bool,
+                    vol.Optional(CONF_BLINDS_ONLY, default=current.get(CONF_BLINDS_ONLY, True)): bool,
                     vol.Optional(CONF_EXCLUDE, default=current.get(CONF_EXCLUDE, [])): selector.EntitySelector(
                         selector.EntitySelectorConfig(domain="cover", multiple=True)
                     ),

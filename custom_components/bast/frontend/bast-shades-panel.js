@@ -58,6 +58,8 @@ class BastShadesPanel extends HTMLElement {
     this._dragging = null;
     this._clock = null;
     this._addOpen = false;
+    this._pair = null;
+    this._pairTimer = null;
   }
 
   set panel(p) {
@@ -81,6 +83,7 @@ class BastShadesPanel extends HTMLElement {
 
   disconnectedCallback() {
     clearInterval(this._clock);
+    clearInterval(this._pairTimer);
   }
 
   get _config() {
@@ -140,6 +143,8 @@ class BastShadesPanel extends HTMLElement {
       "|" +
       (this._addOpen ? 1 : 0) +
       "|" +
+      JSON.stringify(this._pair) +
+      "|" +
       (this._narrow ? 1 : 0) +
       "|" +
       all.map((s) => `${s.id}:${s.st.state}:${s.st.attributes.current_position}:${s.area}:${s.name}`).join(";");
@@ -163,7 +168,7 @@ class BastShadesPanel extends HTMLElement {
           <div class="brand"><span class="word">BAST</span><span class="reg">\u00AE</span></div>
           <div class="ttl">${esc(title)}</div>
           <div class="spacer"></div>
-          ${this._hass.user && this._hass.user.is_admin ? `<button class="add" data-act="add" aria-label="Add blinds">${svgIcon(ICONS.plus, 26)}</button>` : ""}
+          <button class="add" data-act="add" aria-label="Add blinds">${svgIcon(ICONS.plus, 26)}</button>
           <div class="clock"><div class="time" id="time"></div><div class="date" id="date"></div></div>
         </header>
 
@@ -248,7 +253,20 @@ class BastShadesPanel extends HTMLElement {
   }
 
   _addSheet() {
+    if (this._pair) return this._pairSheet();
     const comps = new Set((this._hass.config && this._hass.config.components) || []);
+    const admin = !!(this._hass.user && this._hass.user.is_admin);
+    if (!admin)
+      return `
+      <div class="veil" data-act="addclose"></div>
+      <div class="sheet" role="dialog" aria-label="Add a blind motor">
+        <div class="sheet-head">
+          <div><div class="sheet-title">Add a blind motor</div><div class="sheet-sub">Only blind and shade motors can be added to this hub</div></div>
+          <button class="x" data-act="addclose" aria-label="Close">${svgIcon(ICONS.close)}</button>
+        </div>
+        <div class="brands">${this._pairRow()}</div>
+        <div class="sheet-foot">Other brands are added by your BAST installer.</div>
+      </div>`;
     return `
       <div class="veil" data-act="addclose"></div>
       <div class="sheet" role="dialog" aria-label="Add blinds">
@@ -257,6 +275,8 @@ class BastShadesPanel extends HTMLElement {
           <button class="x" data-act="addclose" aria-label="Close">${svgIcon(ICONS.close)}</button>
         </div>
         <div class="brands">
+          ${this._pairRow()}
+          <div class="sep">Connect a brand or hub (installer)</div>
           ${BRANDS.map(
             (b, i) => `
             <button class="brand-row ${b.bast ? "is-bast" : ""}" data-act="brand" data-i="${i}">
@@ -269,6 +289,79 @@ class BastShadesPanel extends HTMLElement {
         </div>
         <div class="sheet-foot">Don't see your brand? <button class="link" data-act="brand" data-i="-1">Browse all integrations</button></div>
       </div>`;
+  }
+
+  _pairRow() {
+    return `
+      <button class="brand-row is-bast pair-row" data-act="pairstart">
+        <span class="logo">B</span>
+        <span class="bt"><span class="bn">Pair a blind motor</span><span class="bs">BAST and other Zigbee blind motors \u00B7 2 minutes</span></span>
+        ${svgIcon(ICONS.chevron, 20)}
+      </button>`;
+  }
+
+  _pairSheet() {
+    const p = this._pair;
+    const mm = Math.floor((p.remaining || 0) / 60), ss = String((p.remaining || 0) % 60).padStart(2, "0");
+    const res = (p.results || [])
+      .filter((r) => r.time * 1000 >= p.since)
+      .map(
+        (r) =>
+          `<div class="res ${r.ok ? "good" : "bad"}">${r.ok ? "\u2713 Added" : "\u2715 Removed"} \u00B7 <b>${esc(r.name)}</b>${
+            r.ok ? "" : `<div class="why">${esc(r.reason)}</div>`
+          }</div>`
+      )
+      .join("");
+    const active = !p.error && p.remaining > 0;
+    return `
+      <div class="veil" data-act="pairclose"></div>
+      <div class="sheet" role="dialog" aria-label="Pairing">
+        <div class="sheet-head">
+          <div><div class="sheet-title">Pair a blind motor</div><div class="sheet-sub">${
+            p.error ? esc(p.error) : active ? "The hub is listening for new motors" : "Pairing window closed"
+          }</div></div>
+          <button class="x" data-act="pairclose" aria-label="Close">${svgIcon(ICONS.close)}</button>
+        </div>
+        <div class="pairbody">
+          ${active ? `<div class="radar"><span></span><span></span><b>${mm}:${ss}</b></div>` : ""}
+          <ol class="steps">
+            <li>Power the motor and stand near it.</li>
+            <li>Put it in pairing mode (usually hold the motor button until it jogs or beeps).</li>
+            <li>Wait about a minute. The new shade appears on this screen.</li>
+          </ol>
+          ${res || (active ? `<div class="res wait">Waiting for a motor\u2026</div>` : "")}
+        </div>
+        <div class="sheet-foot pairfoot">
+          ${active ? `<button class="pill-btn" data-act="pairstop">Stop pairing</button>` : `<button class="pill-btn on" data-act="pairstart">Pair another motor</button>`}
+          <span>Devices that are not blind motors are removed automatically.</span>
+        </div>
+      </div>`;
+  }
+
+  async _pairStart() {
+    this._addOpen = true;
+    this._pair = { remaining: 0, results: [], since: Date.now() - 2000 };
+    try {
+      const r = await this._hass.callWS({ type: "bast/pair_start" });
+      this._pair.remaining = r.seconds;
+    } catch (e) {
+      this._pair.error = (e && e.message) || "Pairing could not start.";
+    }
+    this._render(true);
+    clearInterval(this._pairTimer);
+    if (this._pair.error) return;
+    this._pairTimer = setInterval(async () => {
+      try {
+        const st = await this._hass.callWS({ type: "bast/pair_status" });
+        if (!this._pair) return clearInterval(this._pairTimer);
+        this._pair.remaining = st.remaining;
+        this._pair.results = st.results;
+        this._render(true);
+        if (st.remaining <= 0 && Date.now() - this._pair.since > 200000) clearInterval(this._pairTimer);
+      } catch (e) {
+        /* keep polling */
+      }
+    }, 2000);
   }
 
   _go(path) {
@@ -328,6 +421,20 @@ class BastShadesPanel extends HTMLElement {
           return;
         }
         if (act === "brand") return this._addBrand(Number(el.dataset.i));
+        if (act === "pairstart") return this._pairStart();
+        if (act === "pairstop") {
+          this._hass.callWS({ type: "bast/pair_stop" }).catch(() => {});
+          if (this._pair) this._pair.remaining = 0;
+          this._render(true);
+          return;
+        }
+        if (act === "pairclose") {
+          clearInterval(this._pairTimer);
+          this._pair = null;
+          this._addOpen = false;
+          this._render(true);
+          return;
+        }
         if (act === "menu") this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
         else if (act === "room") {
           this._room = el.dataset.room;
@@ -482,6 +589,24 @@ footer { text-align:center; color:rgba(255,255,255,.3); font-size:12px; margin-t
 .bs { font-size:12px; color:rgba(255,255,255,.5); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .on-tag { font-size:11px; font-weight:700; color:#8BE28F; background:rgba(76,175,80,.14); padding:3px 9px; border-radius:999px; }
 .sheet-foot { padding:12px 20px 18px; font-size:13px; color:rgba(255,255,255,.55); border-top:1px solid rgba(255,255,255,.06); }
+.sep { font-size:11px; letter-spacing:.18em; text-transform:uppercase; color:rgba(255,255,255,.4); margin:12px 6px 4px; }
+.pair-row { background:rgba(232,118,50,.12); }
+.pairbody { padding:6px 20px 14px; overflow-y:auto; }
+.radar { position:relative; width:150px; height:150px; margin:6px auto 14px; display:flex; align-items:center; justify-content:center; }
+.radar span { position:absolute; inset:0; border-radius:50%; border:2px solid ${ORANGE}; animation:ping 2s ease-out infinite; opacity:0; }
+.radar span:nth-child(2) { animation-delay:1s; }
+.radar b { width:84px; height:84px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:22px;
+  background:linear-gradient(135deg,#ff9a4d,#d4561c); box-shadow:0 0 30px rgba(232,118,50,.7); }
+@keyframes ping { 0% { transform:scale(.55); opacity:.9; } 100% { transform:scale(1.15); opacity:0; } }
+.steps { margin:0 0 12px; padding-left:20px; color:rgba(255,255,255,.75); font-size:14px; line-height:1.6; }
+.res { padding:10px 14px; border-radius:14px; margin-top:8px; font-size:14px; }
+.res.good { background:rgba(76,175,80,.14); color:#8BE28F; }
+.res.bad { background:rgba(244,67,54,.14); color:#ff8a80; }
+.res.wait { background:rgba(255,255,255,.05); color:rgba(255,255,255,.6); }
+.why { font-size:12px; opacity:.8; margin-top:3px; }
+.pairfoot { display:flex; flex-direction:column; gap:10px; align-items:flex-start; }
+.pill-btn { border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.06); color:#fff; border-radius:999px; padding:10px 18px; font-weight:700; cursor:pointer; }
+.pill-btn.on { background:linear-gradient(135deg,#ff9a4d,#d4561c); border-color:transparent; }
 .link { background:none; border:0; color:${ORANGE}; font-weight:700; cursor:pointer; padding:0; font-size:13px; }
 @media (max-width: 600px) {
   .sheet { top:70px; right:12px; left:12px; width:auto; }

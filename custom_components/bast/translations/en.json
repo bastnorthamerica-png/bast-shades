@@ -6,7 +6,8 @@
         "description": "Adds a BAST control screen to the sidebar with every shade and blind in this home.",
         "data": {
           "title": "Sidebar name",
-          "only_bast": "Show only BAST motors"
+          "only_bast": "Show only BAST motors",
+          "blinds_only": "Blinds only: automatically remove Zigbee devices that are not blind motors"
         }
       }
     },
@@ -21,7 +22,8 @@
         "data": {
           "title": "Sidebar name",
           "only_bast": "Show only BAST motors",
-          "exclude": "Shades to leave out"
+          "exclude": "Shades to leave out",
+          "blinds_only": "Blinds only: automatically remove Zigbee devices that are not blind motors"
         }
       }
     }

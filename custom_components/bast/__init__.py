@@ -10,6 +10,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .const import (
+    CONF_BLINDS_ONLY,
     CONF_EXCLUDE,
     CONF_ONLY_BAST,
     CONF_TITLE,
@@ -20,6 +21,8 @@ from .const import (
     STATIC_URL,
     VERSION,
 )
+
+from .pairing import async_register_websocket, async_setup_blinds_only
 
 _STATIC_REGISTERED = f"{DOMAIN}_static_registered"
 
@@ -39,6 +42,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data[_STATIC_REGISTERED] = True
 
     options = {**entry.data, **entry.options}
+    async_register_websocket(hass)
+    if options.get(CONF_BLINDS_ONLY, True):
+        entry.async_on_unload(async_setup_blinds_only(hass))
     await panel_custom.async_register_panel(
         hass,
         webcomponent_name=PANEL_COMPONENT,
@@ -51,6 +57,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "title": options.get(CONF_TITLE, DEFAULT_TITLE),
             "only_bast": options.get(CONF_ONLY_BAST, False),
             "exclude": options.get(CONF_EXCLUDE, []),
+            "blinds_only": options.get(CONF_BLINDS_ONLY, True),
             "version": VERSION,
         },
     )
