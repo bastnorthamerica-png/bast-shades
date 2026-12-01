@@ -22,19 +22,42 @@ from homeassistant.helpers.event import async_call_later
 from .const import DOMAIN
 
 PAIR_SECONDS = 120
-CHECK_DELAY = 60
-CHECK_ATTEMPTS = 3
+CHECK_DELAY = 5          # seconds between checks of a newly joined device
+CHECK_ATTEMPTS = 36      # 36 x 5 s = 3 minutes before a non-blind device is removed
 MAX_RESULTS = 10
+NAME_PREFIX = "BAST"
 
 
 def _state(hass: HomeAssistant) -> dict[str, Any]:
     return hass.data.setdefault(DOMAIN, {"pair_until": 0.0, "results": [], "ws": False})
 
 
-def _record(hass: HomeAssistant, name: str, ok: bool, reason: str = "") -> None:
+def _record(hass: HomeAssistant, name: str, ok: bool, reason: str = "", device_id: str = "") -> None:
     results = _state(hass)["results"]
-    results.append({"time": time.time(), "name": name, "ok": ok, "reason": reason})
+    results.append({"time": time.time(), "name": name, "ok": ok, "reason": reason, "device_id": device_id})
     del results[:-MAX_RESULTS]
+
+
+def _next_bast_name(hass: HomeAssistant) -> str:
+    """BAST 1, BAST 2, ... - the lowest number not used by another device."""
+    used: set[int] = set()
+    for dev in dr.async_get(hass).devices.values():
+        name = (dev.name_by_user or "").strip()
+        if name.upper().startswith(NAME_PREFIX + " "):
+            num = name[len(NAME_PREFIX) + 1 :].strip()
+            if num.isdigit():
+                used.add(int(num))
+    n = 1
+    while n in used:
+        n += 1
+    return f"{NAME_PREFIX} {n}"
+
+
+def _is_shade_device(hass: HomeAssistant, device_id: str) -> bool:
+    return any(
+        entry.domain == "cover"
+        for entry in er.async_entries_for_device(er.async_get(hass), device_id, include_disabled_entities=True)
+    )
 
 
 @callback
@@ -46,6 +69,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_pair_start)
     websocket_api.async_register_command(hass, ws_pair_stop)
     websocket_api.async_register_command(hass, ws_pair_status)
+    websocket_api.async_register_command(hass, ws_rename)
     state["ws"] = True
 
 
@@ -86,8 +110,33 @@ def ws_pair_status(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     )
 
 
+@websocket_api.websocket_command(
+    {vol.Required("type"): "bast/rename", vol.Required("device_id"): str, vol.Required("name"): vol.All(str, vol.Length(min=1, max=60))}
+)
 @callback
-def async_setup_blinds_only(hass: HomeAssistant) -> callable:
+def ws_rename(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Rename a shade motor (allowed for every user, but only for shade devices)."""
+    dev_reg = dr.async_get(hass)
+    device = dev_reg.async_get(msg["device_id"])
+    if device is None or not _is_shade_device(hass, device.id):
+        connection.send_error(msg["id"], "not_a_shade", "Only blind and shade motors can be renamed here.")
+        return
+    name = msg["name"].strip()
+    dev_reg.async_update_device(device.id, name_by_user=name)
+    for result in _state(hass)["results"]:
+        if result.get("device_id") == device.id:
+            result["name"] = name
+    connection.send_result(msg["id"], {"name": name})
+
+
+async def _close_pairing(hass: HomeAssistant) -> None:
+    if _state(hass)["pair_until"] > time.time() and "zha" in hass.config.components:
+        await hass.services.async_call("zha", "permit", {"duration": 0}, blocking=False)
+    _state(hass)["pair_until"] = 0.0
+
+
+@callback
+def async_setup_blinds_only(hass: HomeAssistant, enforce: bool = True) -> callable:
     """Watch for new Zigbee devices and remove anything that is not a blind motor."""
 
     async def _check(device_id: str, attempt: int, _now: Any = None) -> None:
@@ -100,12 +149,17 @@ def async_setup_blinds_only(hass: HomeAssistant) -> callable:
         if not ieees or device.via_device_id is None:
             return
         name = device.name_by_user or device.name or device.model or "Unknown device"
-        entries = er.async_entries_for_device(er.async_get(hass), device_id, include_disabled_entities=True)
-        if any(entry.domain == "cover" for entry in entries):
-            _record(hass, name, True)
+        if _is_shade_device(hass, device_id):
+            if not device.name_by_user:
+                name = _next_bast_name(hass)
+                dr.async_get(hass).async_update_device(device_id, name_by_user=name)
+            _record(hass, name, True, device_id=device_id)
+            await _close_pairing(hass)
             return
         if attempt < CHECK_ATTEMPTS:
             async_call_later(hass, CHECK_DELAY, partial(_check, device_id, attempt + 1))
+            return
+        if not enforce:
             return
         await hass.services.async_call("zha", "remove", {"ieee": ieees[0]}, blocking=False)
         _record(hass, name, False, "Only blind and shade motors can be added to this hub.")

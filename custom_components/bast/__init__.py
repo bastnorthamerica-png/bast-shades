@@ -43,8 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     options = {**entry.data, **entry.options}
     async_register_websocket(hass)
-    if options.get(CONF_BLINDS_ONLY, True):
-        entry.async_on_unload(async_setup_blinds_only(hass))
+    entry.async_on_unload(async_setup_blinds_only(hass, enforce=options.get(CONF_BLINDS_ONLY, True)))
     await panel_custom.async_register_panel(
         hass,
         webcomponent_name=PANEL_COMPONENT,

@@ -46,6 +46,9 @@ const BRANDS = [
 const svgIcon = (path, size = 22) =>
   `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path fill="currentColor" d="${path}"/></svg>`;
 
+const alertish = (el, msg) =>
+  el.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: msg }, bubbles: true, composed: true }));
+
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -107,7 +110,8 @@ class BastShadesPanel extends HTMLElement {
       if (reg && (reg.hidden || reg.hidden_by || reg.disabled_by || reg.entity_category)) continue;
       const dev = reg && reg.device_id ? devs[reg.device_id] : undefined;
       const manu = (dev && dev.manufacturer) || "";
-      const isBast = /bast/i.test(manu) || /bast/i.test((dev && dev.model) || "");
+      const isBast =
+        /bast/i.test(manu) || /bast/i.test((dev && dev.model) || "") || /^bast\b/i.test((dev && dev.name_by_user) || "");
       if (cfg.only_bast && !isBast) continue;
       const areaId = (reg && reg.area_id) || (dev && dev.area_id) || null;
       const area = areaId && areas[areaId] ? areas[areaId].name : "Other";
@@ -302,6 +306,8 @@ class BastShadesPanel extends HTMLElement {
 
   _pairSheet() {
     const p = this._pair;
+    const found = (p.results || []).filter((r) => r.ok && r.time * 1000 >= p.since).pop();
+    if (found) return this._foundSheet(found);
     const mm = Math.floor((p.remaining || 0) / 60), ss = String((p.remaining || 0) % 60).padStart(2, "0");
     const res = (p.results || [])
       .filter((r) => r.time * 1000 >= p.since)
@@ -338,9 +344,49 @@ class BastShadesPanel extends HTMLElement {
       </div>`;
   }
 
+  _foundSheet(r) {
+    const saved = this._pair.saved;
+    return `
+      <div class="veil" data-act="pairclose"></div>
+      <div class="sheet" role="dialog" aria-label="Motor found">
+        <div class="sheet-head">
+          <div><div class="sheet-title">Motor found</div><div class="sheet-sub">Pairing has stopped. Give the motor a name.</div></div>
+          <button class="x" data-act="pairclose" aria-label="Close">${svgIcon(ICONS.close)}</button>
+        </div>
+        <div class="pairbody">
+          <div class="found"><span>\u2713</span></div>
+          <label class="lbl" for="nm">Motor name</label>
+          <input id="nm" class="nm" type="text" maxlength="60" value="${esc(r.name)}" />
+          <div class="hint">${saved ? `<span class="okmsg">Saved as <b>${esc(saved)}</b></span>` : "For example: Living Room Left, Master Bedroom, Kitchen"}</div>
+        </div>
+        <div class="sheet-foot pairfoot row">
+          <button class="pill-btn on" data-act="rename" data-dev="${esc(r.device_id || "")}">Save name</button>
+          <button class="pill-btn" data-act="pairstart">Pair another motor</button>
+          <button class="pill-btn" data-act="pairclose">Done</button>
+        </div>
+      </div>`;
+  }
+
+  async _rename(deviceId) {
+    const input = this.shadowRoot.getElementById("nm");
+    const name = ((input && input.value) || "").trim();
+    if (!name || !deviceId) return;
+    try {
+      const r = await this._hass.callWS({ type: "bast/rename", device_id: deviceId, name });
+      this._pair.saved = r.name;
+      (this._pair.results || []).forEach((x) => {
+        if (x.device_id === deviceId) x.name = r.name;
+      });
+    } catch (e) {
+      this._pair.saved = "";
+      alertish(this, (e && e.message) || "Could not rename the motor.");
+    }
+    this._render(true);
+  }
+
   async _pairStart() {
     this._addOpen = true;
-    this._pair = { remaining: 0, results: [], since: Date.now() - 2000 };
+    this._pair = { remaining: 0, results: [], since: Date.now() - 2000, saved: "" };
     try {
       const r = await this._hass.callWS({ type: "bast/pair_start" });
       this._pair.remaining = r.seconds;
@@ -354,8 +400,17 @@ class BastShadesPanel extends HTMLElement {
       try {
         const st = await this._hass.callWS({ type: "bast/pair_status" });
         if (!this._pair) return clearInterval(this._pairTimer);
+        const pinned = this._pair.results || [];
         this._pair.remaining = st.remaining;
-        this._pair.results = st.results;
+        this._pair.results = st.results.map((r) => {
+          const mine = pinned.find((x) => x.device_id && x.device_id === r.device_id);
+          return mine ? { ...r, name: mine.name } : r;
+        });
+        if (this._pair.results.some((r) => r.ok && r.time * 1000 >= this._pair.since)) {
+          clearInterval(this._pairTimer);
+          this._pair.remaining = 0;
+        }
+        if (this.shadowRoot.activeElement && this.shadowRoot.activeElement.id === "nm") return;
         this._render(true);
         if (st.remaining <= 0 && Date.now() - this._pair.since > 200000) clearInterval(this._pairTimer);
       } catch (e) {
@@ -422,6 +477,7 @@ class BastShadesPanel extends HTMLElement {
         }
         if (act === "brand") return this._addBrand(Number(el.dataset.i));
         if (act === "pairstart") return this._pairStart();
+        if (act === "rename") return this._rename(el.dataset.dev);
         if (act === "pairstop") {
           this._hass.callWS({ type: "bast/pair_stop" }).catch(() => {});
           if (this._pair) this._pair.remaining = 0;
@@ -457,6 +513,15 @@ class BastShadesPanel extends HTMLElement {
         }
       });
     });
+
+    const nm = root.getElementById("nm");
+    if (nm)
+      nm.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          const b = root.querySelector('[data-act="rename"]');
+          if (b) this._rename(b.dataset.dev);
+        }
+      });
 
     root.querySelectorAll(".slider").forEach((sl) => {
       const track = sl.querySelector(".track");
@@ -605,6 +670,15 @@ footer { text-align:center; color:rgba(255,255,255,.3); font-size:12px; margin-t
 .res.wait { background:rgba(255,255,255,.05); color:rgba(255,255,255,.6); }
 .why { font-size:12px; opacity:.8; margin-top:3px; }
 .pairfoot { display:flex; flex-direction:column; gap:10px; align-items:flex-start; }
+.found { width:96px; height:96px; margin:4px auto 16px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+  background:linear-gradient(135deg,#5fd068,#2e8b3a); box-shadow:0 0 34px rgba(95,208,104,.55); font-size:44px; font-weight:800; }
+.lbl { display:block; font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:rgba(255,255,255,.55); margin-bottom:8px; }
+.nm { width:100%; box-sizing:border-box; font-size:18px; font-weight:600; color:#fff; padding:14px 16px; border-radius:14px;
+  border:1px solid rgba(232,118,50,.5); background:rgba(255,255,255,.06); outline:none; }
+.nm:focus { border-color:${ORANGE}; box-shadow:0 0 16px rgba(232,118,50,.4); }
+.hint { font-size:12px; color:rgba(255,255,255,.5); margin-top:8px; min-height:16px; }
+.okmsg { color:#8BE28F; }
+.pairfoot.row { flex-direction:row; flex-wrap:wrap; }
 .pill-btn { border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.06); color:#fff; border-radius:999px; padding:10px 18px; font-weight:700; cursor:pointer; }
 .pill-btn.on { background:linear-gradient(135deg,#ff9a4d,#d4561c); border-color:transparent; }
 .link { background:none; border:0; color:${ORANGE}; font-weight:700; cursor:pointer; padding:0; font-size:13px; }

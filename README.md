@@ -11,7 +11,7 @@ A BAST-branded control screen for **every shade and blind in the home**: BAST Zi
 - One-tap scenes for the selected room: **Open all**, **50%**, **Stop**, **Close all**.
 - BAST black and orange design for phones, tablets and wall panels.
 - BAST motors are marked with a **BAST** badge.
-- **Pair a blind motor** for every user: opens the Zigbee network for 2 minutes with a live countdown; new shades appear automatically.
+- **Pair a blind motor** for every user: opens the Zigbee network for 2 minutes with a live countdown. As soon as a motor is found, pairing stops, the motor is named **BAST 1, BAST 2, ...** automatically, and a box lets you rename it.
 - **Blinds only** (on by default): any Zigbee device that is not a blind or shade motor is removed automatically and the admin is notified.
 - For admins, the **+** menu also connects other blind brands: BAST Zigbee and Matter motors, Bond, Somfy, Hunter Douglas, Lutron, Motionblinds, Acmeda, Tuya, SwitchBot, Shelly, Velux, Soma and HomeKit shades.
 - Works fully on the local network, no cloud needed.
