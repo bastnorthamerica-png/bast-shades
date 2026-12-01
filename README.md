@@ -11,6 +11,7 @@ A BAST-branded control screen for **every shade and blind in the home**: BAST Zi
 - One-tap scenes for the selected room: **Open all**, **50%**, **Stop**, **Close all**.
 - BAST black and orange design for phones, tablets and wall panels.
 - BAST motors are marked with a **BAST** badge.
+- A **+** button (admins) to add blinds: BAST Zigbee and Matter motors, Bond, Somfy, Hunter Douglas, Lutron, Motionblinds, Acmeda, Tuya, SwitchBot, Shelly, Velux, Soma and HomeKit shades.
 - Works fully on the local network, no cloud needed.
 
 ## Install

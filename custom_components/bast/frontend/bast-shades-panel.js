@@ -15,7 +15,33 @@ const ICONS = {
   half: "M3,4H21V7H3V4M5,8H19V12H5V8M3,13H21V14H3V13Z",
   allUp: "M7.41,18.41L12,13.83L16.59,18.41L18,17L12,11L6,17L7.41,18.41M7.41,12.41L12,7.83L16.59,12.41L18,11L12,5L6,11L7.41,12.41Z",
   allDown: "M16.59,5.59L12,10.17L7.41,5.59L6,7L12,13L18,7L16.59,5.59M16.59,11.59L12,16.17L7.41,11.59L6,13L12,19L18,13L16.59,11.59Z",
+  plus: "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z",
+  close: "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
+  chevron: "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z",
 };
+
+/* Blind brands -> Home Assistant integration that adds them.
+ * path: page to open when that integration is already set up (optional). */
+const BRANDS = [
+  { name: "BAST Zigbee motors", sub: "Pair a BAST Zigbee 3.0 motor", domain: "zha", path: "/config/zha/add", bast: true },
+  { name: "BAST Matter motors", sub: "Matter over Wi-Fi / Thread", domain: "matter", bast: true },
+  { name: "Bond Bridge", sub: "Bond, RF shades and fans", domain: "bond" },
+  { name: "Somfy TaHoma / Connexoon", sub: "Somfy io and RTS", domain: "overkiz" },
+  { name: "Somfy myLink", sub: "Somfy RTS via myLink", domain: "somfy_mylink" },
+  { name: "Hunter Douglas PowerView", sub: "Gen 2 and Gen 3 hubs", domain: "hunterdouglas_powerview" },
+  { name: "Lutron Cas\u00E9ta / Serena", sub: "Lutron Smart Bridge", domain: "lutron_caseta" },
+  { name: "Motionblinds", sub: "Coulisse, Brel, Bloc, Dooya and more", domain: "motion_blinds" },
+  { name: "Rollease Acmeda Automate", sub: "Automate Pulse hub", domain: "acmeda" },
+  { name: "Tuya / Smart Life (cloud)", sub: "Tuya, Smart Life and OEM apps", domain: "tuya" },
+  { name: "Tuya Local", sub: "Tuya devices without the cloud", domain: "tuya_local" },
+  { name: "SwitchBot", sub: "Curtain, Roller Shade, Blind Tilt (Bluetooth)", domain: "switchbot" },
+  { name: "Shelly", sub: "Shelly shutter relays", domain: "shelly" },
+  { name: "Velux", sub: "KLF 200 gateway", domain: "velux" },
+  { name: "Soma", sub: "Soma Connect / Smart Shades", domain: "soma" },
+  { name: "Other Zigbee shades", sub: "IKEA, Aqara, Zemismart and more", domain: "zha", path: "/config/zha/add" },
+  { name: "Other Matter shades", sub: "Eve, IKEA and more", domain: "matter" },
+  { name: "HomeKit shades", sub: "NEO, Eve and other HomeKit devices", domain: "homekit_controller" },
+];
 
 const svgIcon = (path, size = 22) =>
   `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path fill="currentColor" d="${path}"/></svg>`;
@@ -31,6 +57,7 @@ class BastShadesPanel extends HTMLElement {
     this._sig = "";
     this._dragging = null;
     this._clock = null;
+    this._addOpen = false;
   }
 
   set panel(p) {
@@ -111,6 +138,8 @@ class BastShadesPanel extends HTMLElement {
     const sig =
       this._room +
       "|" +
+      (this._addOpen ? 1 : 0) +
+      "|" +
       (this._narrow ? 1 : 0) +
       "|" +
       all.map((s) => `${s.id}:${s.st.state}:${s.st.attributes.current_position}:${s.area}:${s.name}`).join(";");
@@ -134,6 +163,7 @@ class BastShadesPanel extends HTMLElement {
           <div class="brand"><span class="word">BAST</span><span class="reg">\u00AE</span></div>
           <div class="ttl">${esc(title)}</div>
           <div class="spacer"></div>
+          ${this._hass.user && this._hass.user.is_admin ? `<button class="add" data-act="add" aria-label="Add blinds">${svgIcon(ICONS.plus, 26)}</button>` : ""}
           <div class="clock"><div class="time" id="time"></div><div class="date" id="date"></div></div>
         </header>
 
@@ -167,6 +197,7 @@ class BastShadesPanel extends HTMLElement {
         <main class="grid">
           ${list.length ? list.map((s) => this._card(s)).join("") : `<div class="empty">No shades found in this home yet.</div>`}
         </main>
+        ${this._addOpen ? this._addSheet() : ""}
         <footer>BAST\u00AE Motorized Blinds \u00B7 Designed &amp; Serviced in Canada</footer>
       </div>`;
     this._tickClock();
@@ -216,6 +247,45 @@ class BastShadesPanel extends HTMLElement {
       </article>`;
   }
 
+  _addSheet() {
+    const comps = new Set((this._hass.config && this._hass.config.components) || []);
+    return `
+      <div class="veil" data-act="addclose"></div>
+      <div class="sheet" role="dialog" aria-label="Add blinds">
+        <div class="sheet-head">
+          <div><div class="sheet-title">Add blinds</div><div class="sheet-sub">Pick the brand or hub to connect to this home</div></div>
+          <button class="x" data-act="addclose" aria-label="Close">${svgIcon(ICONS.close)}</button>
+        </div>
+        <div class="brands">
+          ${BRANDS.map(
+            (b, i) => `
+            <button class="brand-row ${b.bast ? "is-bast" : ""}" data-act="brand" data-i="${i}">
+              <span class="logo">${b.bast ? "B" : esc(b.name.charAt(0))}</span>
+              <span class="bt"><span class="bn">${esc(b.name)}</span><span class="bs">${esc(b.sub)}</span></span>
+              ${comps.has(b.domain) ? `<span class="on-tag">Connected</span>` : ""}
+              ${svgIcon(ICONS.chevron, 20)}
+            </button>`
+          ).join("")}
+        </div>
+        <div class="sheet-foot">Don't see your brand? <button class="link" data-act="brand" data-i="-1">Browse all integrations</button></div>
+      </div>`;
+  }
+
+  _go(path) {
+    this._addOpen = false;
+    history.pushState(null, "", path);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
+  _addBrand(i) {
+    if (i < 0) return this._go("/config/integrations/dashboard");
+    const b = BRANDS[i];
+    const comps = new Set((this._hass.config && this._hass.config.components) || []);
+    if (comps.has(b.domain) && b.path) return this._go(b.path);
+    if (comps.has(b.domain) && b.domain === "matter") return this._go("/config/devices/dashboard");
+    this._go(`/config/integrations/dashboard/add?domain=${encodeURIComponent(b.domain)}`);
+  }
+
   _greeting() {
     const hr = new Date().getHours();
     const who = (this._hass.user && this._hass.user.name) || "";
@@ -247,6 +317,17 @@ class BastShadesPanel extends HTMLElement {
         const ids = this._filtered(this._shades())
           .filter((s) => s.st.state !== "unavailable")
           .map((s) => s.id);
+        if (act === "add") {
+          this._addOpen = true;
+          this._render(true);
+          return;
+        }
+        if (act === "addclose") {
+          this._addOpen = false;
+          this._render(true);
+          return;
+        }
+        if (act === "brand") return this._addBrand(Number(el.dataset.i));
         if (act === "menu") this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
         else if (act === "room") {
           this._room = el.dataset.room;
@@ -375,7 +456,38 @@ header { display:flex; align-items:center; gap:16px; margin-bottom:22px; }
 .btns button[disabled] { opacity:.3; cursor:default; }
 .empty { grid-column:1/-1; text-align:center; padding:60px 0; color:rgba(255,255,255,.55); }
 footer { text-align:center; color:rgba(255,255,255,.3); font-size:12px; margin-top:30px; letter-spacing:.05em; }
+.add { width:48px; height:48px; border-radius:50%; border:0; cursor:pointer; color:#fff; display:flex; align-items:center; justify-content:center;
+  background:linear-gradient(135deg,#ff9a4d,#d4561c); box-shadow:0 0 22px rgba(232,118,50,.6); transition:transform .15s; margin-right:6px; }
+.add:hover { transform:rotate(90deg) scale(1.05); }
+.veil { position:fixed; inset:0; background:rgba(0,0,0,.6); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); z-index:10; }
+.sheet { position:fixed; z-index:11; top:84px; right:clamp(12px,3vw,36px); width:min(440px, calc(100vw - 24px)); max-height:calc(100vh - 110px);
+  display:flex; flex-direction:column; border-radius:26px; background:linear-gradient(180deg,#1b1410,#0b0b0d); border:1px solid rgba(232,118,50,.4);
+  box-shadow:0 24px 70px rgba(0,0,0,.75), 0 0 40px rgba(232,118,50,.2); animation:drop .18s ease-out; }
+@keyframes drop { from { opacity:0; transform:translateY(-10px) scale(.98); } to { opacity:1; transform:none; } }
+.sheet-head { display:flex; justify-content:space-between; align-items:flex-start; padding:20px 20px 12px; }
+.sheet-title { font-size:20px; font-weight:700; }
+.sheet-sub { font-size:13px; color:rgba(255,255,255,.55); margin-top:4px; }
+.x { background:rgba(255,255,255,.06); border:0; color:#fff; width:38px; height:38px; border-radius:50%; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+.brands { overflow-y:auto; padding:4px 12px 8px; display:flex; flex-direction:column; gap:6px; }
+.brand-row { display:flex; align-items:center; gap:14px; width:100%; text-align:left; padding:12px; border-radius:16px; cursor:pointer;
+  background:rgba(255,255,255,.035); border:1px solid rgba(255,255,255,.06); color:#fff; transition:background .15s, border-color .15s; }
+.brand-row:hover { background:rgba(232,118,50,.14); border-color:rgba(232,118,50,.45); }
+.brand-row > svg { color:rgba(255,255,255,.35); flex:none; }
+.logo { width:40px; height:40px; flex:none; border-radius:12px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:17px;
+  background:rgba(255,255,255,.08); color:rgba(255,255,255,.85); }
+.is-bast .logo { background:linear-gradient(135deg,#ff9a4d,#d4561c); color:#fff; font-family:"Arial Black",Arial,sans-serif; }
+.is-bast { border-color:rgba(232,118,50,.35); }
+.bt { flex:1; display:flex; flex-direction:column; min-width:0; }
+.bn { font-size:15px; font-weight:600; }
+.bs { font-size:12px; color:rgba(255,255,255,.5); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.on-tag { font-size:11px; font-weight:700; color:#8BE28F; background:rgba(76,175,80,.14); padding:3px 9px; border-radius:999px; }
+.sheet-foot { padding:12px 20px 18px; font-size:13px; color:rgba(255,255,255,.55); border-top:1px solid rgba(255,255,255,.06); }
+.link { background:none; border:0; color:${ORANGE}; font-weight:700; cursor:pointer; padding:0; font-size:13px; }
 @media (max-width: 600px) {
+  .sheet { top:70px; right:12px; left:12px; width:auto; }
+  .time { font-size:20px; }
+  .add { width:40px; height:40px; }
+  header { gap:10px; }
   .ttl, .date { display:none; }
   .word { font-size:24px; }
   .scene { padding:12px 16px; font-size:14px; flex:1 1 40%; justify-content:center; }

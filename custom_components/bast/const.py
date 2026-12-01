@@ -1,7 +1,7 @@
 """Constants for the BAST Shades integration."""
 
 DOMAIN = "bast"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 PANEL_URL_PATH = "bast-shades"
 PANEL_COMPONENT = "bast-shades-panel"
